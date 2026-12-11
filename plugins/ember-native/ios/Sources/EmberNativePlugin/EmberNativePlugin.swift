@@ -46,7 +46,8 @@ public class EmberNativePlugin: CAPPlugin, CAPBridgedPlugin {
     private let fm = FileManager.default
     private let io = DispatchQueue(label: "emberline.io", qos: .userInitiated, attributes: .concurrent)
     private let lock = NSLock()
-    private var sessions: [String: Int] = [:]   // our job id -> FFmpegKit session id
+    private var sessions: [String: FFmpegSession] = [:]   // running exports, by our job id (so they can be cancelled)
+    private var finishedEarly: Set<String> = []          // jobs that finished before they were recorded above
     private var running = 0                      // FFmpeg jobs in progress (screen stays on meanwhile)
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     private var pickerCall: CAPPluginCall?
@@ -258,7 +259,9 @@ public class EmberNativePlugin: CAPPlugin, CAPBridgedPlugin {
             let session = FFmpegKit.execute(withArgumentsAsync: args, withCompleteCallback: { session in
                 guard let session = session else { return }
                 let rc = session.getReturnCode()
-                self.lock.lock(); self.sessions.removeValue(forKey: id); self.lock.unlock()
+                self.lock.lock()
+                if self.sessions.removeValue(forKey: id) == nil { self.finishedEarly.insert(id) }
+                self.lock.unlock()
                 self.jobEnded()
                 call.resolve([
                     "returnCode": Int(rc?.getValue() ?? -1),
@@ -270,15 +273,17 @@ public class EmberNativePlugin: CAPPlugin, CAPBridgedPlugin {
                 self.notifyListeners("ffmpegProgress", data: ["id": id, "time": stats.getTime() / 1000.0])
             })
             if let session = session {
-                self.lock.lock(); self.sessions[id] = session.getSessionId(); self.lock.unlock()
+                self.lock.lock()
+                if self.finishedEarly.remove(id) == nil { self.sessions[id] = session }
+                self.lock.unlock()
             }
         }
     }
 
     @objc func ffmpegCancel(_ call: CAPPluginCall) {
         let id = call.getString("id") ?? ""
-        lock.lock(); let sid = sessions[id]; lock.unlock()
-        if let sid = sid { FFmpegKit.cancel(sid) }
+        lock.lock(); let session = sessions[id]; lock.unlock()
+        session?.cancel()
         call.resolve()
     }
 

@@ -61,7 +61,7 @@ jobs:
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/sim -clonedSourcePackagesDirPath build/spm \
-            CODE_SIGN_IDENTITY=- build > build/logs/simulator.log 2>&1 \
+            ARCHS=arm64 CODE_SIGN_IDENTITY=- build > build/logs/simulator.log 2>&1 \
             || { grep -E "error:|FAILED" -A2 build/logs/simulator.log | head -150; tail -40 build/logs/simulator.log; exit 1; }
           tail -3 build/logs/simulator.log
 
