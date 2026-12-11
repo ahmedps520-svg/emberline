@@ -18,6 +18,10 @@ Your personal AI video editor. It runs on your PC, and everything except Claude 
 - **Music**: the **Music** panel searches about 1,400 tracks from Kevin MacLeod (Incompetech) plus hundreds of thousands of Creative Commons tracks (Jamendo and others, through Openverse). It's free, with no sign-up. Click ▶ to listen and **+** to add a track. The assistant picks from the same library and avoids songs you've already used.
 - **Credits**: these licenses ask you to credit the artist. Each export saves a `… - music credits.txt` file next to the video, ready to paste into your video description. Tracks marked **Non-commercial** are fine for personal videos, but not for monetized ones. Turn on **Only music OK for monetized videos** to hide them.
 
+## Exporting
+- Exports run in the background at low priority, so you can keep using your PC while one renders.
+- If your PC gets low on memory during an export, Emberline stops the export and tells you, instead of letting the PC freeze. Exporting at 1080p takes far less memory and time than 4K.
+
 ## iPhone and iPad
 Emberline also runs on your iPhone and iPad, installed through TestFlight. Everything stays in step with the PC through iCloud Drive: projects, clips, music, AI generations, exports and your keys.
 - **Linking a device (once)**: open Emberline on the iPhone or iPad and follow the three welcome steps:

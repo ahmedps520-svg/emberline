@@ -1,14 +1,28 @@
 // Small helpers around the bundled FFmpeg/FFprobe binaries.
 import { spawn } from 'node:child_process';
 import fsp from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { FFMPEG, FFPROBE } from './paths.js';
 
+// Below this much free memory Windows starts swapping to disk and the whole PC can freeze, so
+// FFmpeg is stopped first.
+const MIN_FREE_MEMORY = Math.max(2 ** 30, os.totalmem() * 0.06);
+export const LOW_MEMORY_MESSAGE = 'Emberline stopped this before your PC ran out of memory (it would have frozen). Close other apps, or export at a smaller size such as 1080p, and try again.';
+
 /** Runs ffmpeg. Resolves with stderr text; rejects with a readable error. */
-export function runFFmpeg(args, { cwd, onProgress, signal, duration, stdout } = {}) {
+export function runFFmpeg(args, { cwd, onProgress, signal, duration, stdout, minFreeMemory = MIN_FREE_MEMORY } = {}) {
   return new Promise((resolve, reject) => {
     const full = ['-hide_banner', '-y', ...(onProgress ? ['-progress', 'pipe:1', '-nostats'] : []), ...args];
     const proc = spawn(FFMPEG, full, { cwd, windowsHide: true });
+    // Rendering is background work: the editor and the rest of the PC stay responsive.
+    try { os.setPriority(proc.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* not started */ }
+    let lowMemory = false;
+    const guard = setInterval(() => {
+      if (os.freemem() >= minFreeMemory) return;
+      lowMemory = true;
+      try { proc.kill('SIGKILL'); } catch {}
+    }, 1000);
     let err = '';
     let buf = '';
     proc.stderr.on('data', (d) => { err += d; if (err.length > 400_000) err = err.slice(-200_000); });
@@ -25,10 +39,12 @@ export function runFFmpeg(args, { cwd, onProgress, signal, duration, stdout } = 
     });
     const onAbort = () => { try { proc.kill('SIGKILL'); } catch {} };
     signal?.addEventListener('abort', onAbort, { once: true });
-    proc.on('error', (e) => reject(e));
+    proc.on('error', (e) => { clearInterval(guard); reject(e); });
     proc.on('close', (code) => {
+      clearInterval(guard);
       signal?.removeEventListener('abort', onAbort);
       if (signal?.aborted) return reject(Object.assign(new Error('Cancelled'), { cancelled: true }));
+      if (lowMemory) return reject(Object.assign(new Error(LOW_MEMORY_MESSAGE), { lowMemory: true }));
       if (code === 0) return resolve(err);
       const tail = err.trim().split('\n').slice(-6).join('\n');
       reject(new Error(`FFmpeg failed (code ${code}): ${tail}`));

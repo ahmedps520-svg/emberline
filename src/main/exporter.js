@@ -4,11 +4,15 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { layout, clipSound, slowmoSmoothing } from '../shared/model.js';
-import { colorActive, lookKey, lutToCube, vignetteAngle, letterboxBar } from '../shared/looks.js';
+import { colorActive, lookKey, lutToCube, makeColorFn, vignetteAngle, letterboxBar } from '../shared/looks.js';
 import { runFFmpeg, h264Args, filterGraphArgs } from './ffmpeg.js';
 
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 const f3 = (n) => Number(n).toFixed(3);
+// Every clip is open at once during an export, so each picture decoder gets few threads: FFmpeg's
+// default (one per CPU core) holds gigabytes of frames.
+const DEC = ['-threads', '2'];
+const hex = (rgb) => `0x${rgb.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}`;
 
 function atempoChain(speed) {
   const parts = [];
@@ -62,13 +66,18 @@ export function buildExportCommand(p, { width, height, fps, overlay = null }) {
     if (!m) throw new Error(`A clip points to missing media (${c.mediaId})`);
     const dur = e.dur;
     const speed = m.kind === 'image' ? 1 : c.speed || 1;
+    const span = ['-ss', f3(c.in), '-t', f3(c.out - c.in + 0.25)];
     const idx = m.kind === 'image'
-      ? addInput(['-loop', '1', '-framerate', String(FPS), '-t', f3(dur + 1), '-i', m.path])
-      : addInput(['-ss', f3(c.in), '-t', f3(c.out - c.in + 0.25), '-i', m.path]);
+      ? addInput([...DEC, '-loop', '1', '-framerate', String(FPS), '-t', f3(dur + 1), '-i', m.path])
+      : addInput([...DEC, '-an', ...span, '-i', m.path]);
 
     const vf = ['setpts=PTS-STARTPTS'];
-    vf.push(`scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=lanczos`, `pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black`, 'setsar=1');
-    // Smooth slow motion: make the missing in-between frames (after scaling, so it costs less).
+    // Smoothing and color grading run at the smaller of the clip's size and the export size: there
+    // they cost far less time and memory (FFmpeg keeps each clip's working frames until the end).
+    const fit = `scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=lanczos`;
+    const shrinkFirst = (m.width || W) * (m.height || H) > W * H;
+    if (shrinkFirst) vf.push(fit);
+    // Smooth slow motion: make the missing in-between frames.
     const sm = m.kind === 'video' ? slowmoSmoothing(c, m, FPS) : null;
     if (sm?.mode === 'flow') vf.push(`minterpolate=fps=${sm.rate}:mi_mode=mci:mc_mode=obmc:me_mode=bilat:scd=none`);
     else if (sm) vf.push(`framerate=fps=${sm.rate}:interp_start=0:interp_end=255:scene=100`);
@@ -76,7 +85,10 @@ export function buildExportCommand(p, { width, height, fps, overlay = null }) {
     vf.push(`fps=${FPS}`);
     const look = c.look;
     const lut = lutFor(look);
-    if (lut) vf.push(`lut3d=file=${lut}`);
+    if (lut) vf.push(`lut3d=file=${lut}`, 'format=yuv420p');
+    if (!shrinkFirst) vf.push(fit);
+    // Side bars get the graded black, as in the preview (which grades the whole frame).
+    vf.push(`pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=${lut ? hex(makeColorFn(look)(0, 0, 0)) : 'black'}`, 'setsar=1');
     if (look?.vignette > 0) vf.push(`vignette=angle=${vignetteAngle(look.vignette).toFixed(4)}`);
     if (look?.grain > 0) vf.push(`noise=alls=${Math.round(look.grain * 28)}:allf=t`);
     const bar = letterboxBar(look, W, H);
@@ -95,7 +107,10 @@ export function buildExportCommand(p, { width, height, fps, overlay = null }) {
       af.push(AFMT, `volume=${c.volume}`, 'apad', `atrim=duration=${f3(dur)}`, 'asetpts=PTS-STARTPTS');
       if (c.fadeIn > 0) af.push(`afade=t=in:st=0:d=${f3(Math.min(c.fadeIn, snd.len))}`);
       if (c.fadeOut > 0) af.push(`afade=t=out:st=${f3(Math.max(0, snd.len - c.fadeOut))}:d=${f3(Math.min(c.fadeOut, snd.len))}`);
-      g.push(`[${idx}:a]${af.join(',')}[a${i}]`);
+      // The sound has its own input. Sharing one, FFmpeg decodes a clip's picture whenever the mix
+      // reads its sound, and those frames wait in memory until the picture is needed: gigabytes at 4K.
+      const ai = addInput(['-vn', ...span, '-i', m.path]);
+      g.push(`[${ai}:a]${af.join(',')}[a${i}]`);
     } else {
       g.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${f3(dur)},${AFMT}[a${i}]`);
     }
@@ -135,7 +150,7 @@ export function buildExportCommand(p, { width, height, fps, overlay = null }) {
   const track = (a) => {
     const m = p.media[a.mediaId];
     const len = a.out - a.in;
-    const idx = addInput(['-ss', f3(a.in), '-t', f3(len), '-i', m.path]);
+    const idx = addInput(['-vn', '-ss', f3(a.in), '-t', f3(len), '-i', m.path]);
     const af = ['asetpts=PTS-STARTPTS', AFMT, `volume=${a.volume}`];
     if (a.fadeIn > 0) af.push(`afade=t=in:st=0:d=${f3(Math.min(a.fadeIn, len))}`);
     if (a.fadeOut > 0) af.push(`afade=t=out:st=${f3(Math.max(0, len - a.fadeOut))}:d=${f3(Math.min(a.fadeOut, len))}`);
@@ -176,7 +191,7 @@ export function buildExportCommand(p, { width, height, fps, overlay = null }) {
     for (const s of overlay) { lines.push(`file '${s.file}'`, `duration ${f3(s.duration)}`); }
     lines.push(`file '${overlay[overlay.length - 1].file}'`);
     files['overlay.ffconcat'] = lines.join('\n') + '\n';
-    const idx = addInput(['-f', 'concat', '-safe', '0', '-i', 'overlay.ffconcat']); // relative to the job folder
+    const idx = addInput([...DEC, '-f', 'concat', '-safe', '0', '-i', 'overlay.ffconcat']); // relative to the job folder
     g.push(`[${idx}:v]format=rgba,setpts=PTS-STARTPTS[ovl]`);
     g.push(`[${cv}][ovl]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[vout]`);
     cv = 'vout';

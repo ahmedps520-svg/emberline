@@ -132,7 +132,10 @@ async function run({ file, res, quality, gpu }) {
   } catch (e) {
     progressOff?.();
     m.close();
-    if (!cancelled && !e.cancelled) modal({ title: 'Export failed', body: h('div', h('p', 'Something went wrong while rendering:'), h('pre.err-box', e.message)), buttons: [{ label: 'OK', primary: true }] });
+    if (cancelled || e.cancelled) return;
+    // Stopped on purpose to keep the PC responsive: the message is the explanation.
+    if (/ran out of memory/.test(e.message)) modal({ title: 'Export stopped', body: h('p', e.message), buttons: [{ label: 'OK', primary: true }] });
+    else modal({ title: 'Export failed', body: h('div', h('p', 'Something went wrong while rendering:'), h('pre.err-box', e.message)), buttons: [{ label: 'OK', primary: true }] });
   }
 }
 

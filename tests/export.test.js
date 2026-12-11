@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { runFFmpeg, probe } from '../src/main/ffmpeg.js';
+import { runFFmpeg, probe, LOW_MEMORY_MESSAGE } from '../src/main/ffmpeg.js';
 import { analyze, detectSilence } from '../src/main/media.js';
 import { exportProject } from '../src/main/exporter.js';
 import { createProject, layout } from '../src/shared/model.js';
@@ -137,4 +137,13 @@ test('slow motion: smooth in-between frames, real-time sound, detached sound', {
   const during = await musicLevel(0.6);
   const after = await musicLevel(2.8);
   assert.ok(after - during > 6, `music should duck while the separated speech plays: ${during} dB vs ${after} dB`);
+});
+
+test('FFmpeg is stopped before the PC runs out of memory', { timeout: 30000 }, async () => {
+  // A free-memory floor no PC can meet: the guard must stop a minute-long job within seconds.
+  const t0 = Date.now();
+  await assert.rejects(
+    runFFmpeg(['-re', '-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=30:d=60', '-f', 'null', '-'], { minFreeMemory: Infinity }),
+    (e) => e.lowMemory === true && e.message === LOW_MEMORY_MESSAGE);
+  assert.ok(Date.now() - t0 < 5000, `took ${Date.now() - t0} ms`);
 });

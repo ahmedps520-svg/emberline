@@ -229,5 +229,6 @@ console.log(`\n${results.filter((r) => r.ok).length}/${results.length} passed`);
 await browser.close();
 await phone.close();
 await ipad.close();
-fs.rmSync(tmp, { recursive: true, force: true });
+// Windows may still hold a file the servers had open for a moment.
+try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch (e) { console.log(`(could not remove ${tmp}: ${e.code})`); }
 process.exit(results.every((r) => r.ok) ? 0 : 1);
