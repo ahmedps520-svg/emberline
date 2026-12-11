@@ -1,0 +1,12 @@
+# Your settings and keys (encrypted) stay on this PC — never commit them.
+data/
+*.p8
+.env*
+
+# Installed and generated files
+node_modules/
+www/
+build/
+tests/out/
+*.log
+.DS_Store

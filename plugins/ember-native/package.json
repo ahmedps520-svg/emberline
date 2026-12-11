@@ -1,0 +1,8 @@
+{
+  "name": "ember-native",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Emberline's iPhone/iPad bridge: FFmpeg, files, iCloud folder, pickers, Keychain, QR scanning, sharing.",
+  "license": "UNLICENSED",
+  "capacitor": { "ios": { "src": "ios" } }
+}

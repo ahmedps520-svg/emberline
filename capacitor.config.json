@@ -1,0 +1,12 @@
+{
+  "appId": "app.emberline.editor.e1c0b16",
+  "appName": "Emberline",
+  "webDir": "www",
+  "backgroundColor": "#09090d",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#09090d",
+    "allowsLinkPreview": false,
+    "scrollEnabled": false
+  }
+}

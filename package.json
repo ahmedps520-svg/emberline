@@ -1,0 +1,38 @@
+{
+  "name": "emberline",
+  "productName": "Emberline",
+  "version": "1.0.0",
+  "description": "Emberline - a personal AI video editor with Claude and Higgsfield VFX",
+  "main": "main.js",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/ops.test.js tests/export.test.js tests/music.test.js tests/sync.test.js",
+    "test:ui": "node tests/ui.test.mjs",
+    "test:ai": "node tests/ai.test.mjs",
+    "test:all": "npm test && npm run test:ui && npm run test:ai && npm run test:ios",
+    "build:ios": "node scripts/build-ios-web.mjs",
+    "test:ios": "node tests/ios.test.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/ios": "^9.1.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "electron": "45.7.0",
+    "ember-native": "file:plugins/ember-native",
+    "ffmpeg-static": "5.3.0",
+    "ffprobe-static": "^3.1.0",
+    "path-browserify": "^1.0.1",
+    "qrcode": "^1.5.4"
+  },
+  "allowScripts": {
+    "ffmpeg-static@5.3.0": true
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.1.1",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.2"
+  }
+}
