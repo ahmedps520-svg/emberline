@@ -97,12 +97,40 @@ export async function run({ info, handlers: h, startupErrors }) {
     const url = slot?.src || window.ember.mediaUrl(project.media[project.main[0].mediaId].path);
     let range = '';
     try { const r = await fetch(url, { headers: { Range: 'bytes=0-1' } }); range = `${r.status} ${r.headers.get('content-type')}`; } catch (e) { range = 'fetch failed: ' + e.message; }
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const once = (el, ev, ms) => new Promise((r) => { el.addEventListener(ev, r, { once: true }); setTimeout(r, ms); });
+    const lit = (src) => { try { g.clearRect(0, 0, 32, 18); g.drawImage(src, 0, 0, 32, 18); const d = g.getImageData(0, 0, 32, 18).data; let n = 0; for (let k = 0; k < d.length; k += 4) if (d[k] + d[k + 1] + d[k + 2] > 60) n++; return n; } catch (e) { return 'x:' + e.name; } };
+    const glLit = (src) => {
+      try {
+        const c = document.createElement('canvas'); c.width = 32; c.height = 18;
+        const x = c.getContext('webgl2'); const t = x.createTexture(); x.bindTexture(x.TEXTURE_2D, t);
+        x.texImage2D(x.TEXTURE_2D, 0, x.RGBA, x.RGBA, x.UNSIGNED_BYTE, src);
+        const fb = x.createFramebuffer(); x.bindFramebuffer(x.FRAMEBUFFER, fb); x.framebufferTexture2D(x.FRAMEBUFFER, x.COLOR_ATTACHMENT0, x.TEXTURE_2D, t, 0);
+        const px = new Uint8Array(4 * 16); x.readPixels(src.videoWidth / 2 | 0, src.videoHeight / 2 | 0, 4, 4, x.RGBA, x.UNSIGNED_BYTE, px);
+        let n = 0; for (let k = 0; k < px.length; k += 4) if (px[k] + px[k + 1] + px[k + 2] > 60) n++; return n + '/16';
+      } catch (e) { return 'x:' + e.name; }
+    };
+    const tries = [];
+    const note = (label, value, el) => tries.push(`${label}=${value}(r${el.readyState})`);
     const el = document.createElement('video');
     el.playsInline = true; el.muted = true; el.preload = 'auto'; el.src = url;
-    await new Promise((r) => { el.addEventListener('loadeddata', r, { once: true }); el.addEventListener('error', r, { once: true }); setTimeout(r, 8000); });
-    let plainLit = -1;
-    if (el.readyState >= 2) { g.drawImage(el, 0, 0, 32, 18); const d = g.getImageData(0, 0, 32, 18).data; plainLit = 0; for (let k = 0; k < d.length; k += 4) if (d[k] + d[k + 1] + d[k + 2] > 60) plainLit++; }
-    throw new Error(`still black after 15 s. Status: ${player.status || '-'}. Audio: ${player.ac?.state || 'none'}. Slots: ${(player.slots || []).length}. Preview video: ${v(slot?.el) || 'none'}. URL ${url.slice(0, 40)}… range ${range}. Plain video: ${v(el)}, lit ${plainLit}`);
+    await once(el, 'loadedmetadata', 6000);
+    note('meta', lit(el), el);
+    await once(el, 'loadeddata', 3000); note('data', lit(el), el);
+    await wait(1000); note('1s', lit(el), el);
+    el.currentTime = 1; await once(el, 'seeked', 3000); note('seek', lit(el), el);
+    await wait(500); note('seek+.5', lit(el), el); note('gl', glLit(el), el);
+    try { const b = await createImageBitmap(el); note('bitmap', lit(b), el); } catch (e) { note('bitmap', 'x:' + e.name, el); }
+    try { const f = new VideoFrame(el); note('frame', lit(f), el); f.close(); } catch (e) { note('frame', 'x:' + e.name, el); }
+    try { await Promise.race([el.play(), wait(3000)]); } catch (e) { note('play', 'x:' + e.name, el); }
+    await wait(700); note('playing', lit(el), el); note('glPlaying', glLit(el), el);
+    if (el.requestVideoFrameCallback) { await Promise.race([new Promise((r) => el.requestVideoFrameCallback(r)), wait(2000)]); note('rvfc', lit(el), el); }
+    el.pause();
+    Object.assign(el.style, { position: 'fixed', left: '0', top: '0', width: '160px', height: '90px', zIndex: 99999 });
+    document.body.append(el);
+    el.currentTime = 2; await once(el, 'seeked', 3000); await wait(500); note('inPage', lit(el), el);
+    el.remove();
+    throw new Error(`still black after 15 s. Status: ${player.status || '-'}. Audio: ${player.ac?.state || 'none'}. Preview video: ${v(slot?.el) || 'none'}. Range ${range}. Tries: ${tries.join(' ')}`);
   });
   await step('Keys are kept in the Keychain', async () => {
     S.setSecret('selftestKey', 'kept');
@@ -129,6 +157,15 @@ export async function run({ info, handlers: h, startupErrors }) {
     if (startupErrors.length) throw new Error(startupErrors.join(' | '));
     return `${n} elements, ${innerWidth}x${innerHeight}`;
   });
+
+  // Leave the editor showing the test project, so the cloud build's screenshot shows the preview.
+  try {
+    document.querySelectorAll('.modal-back').forEach((m) => m.remove());
+    window.__ember.store.load(project, null);
+    await new Promise((r) => setTimeout(r, 300));
+    window.__ember.ctx.seek(1);
+    await new Promise((r) => setTimeout(r, 1500));
+  } catch { /* the report matters more than the picture */ }
 
   const report = { device: info.device, version: info.version, at: new Date().toISOString(), passed: results.filter((r) => r.ok).length, total: results.length, results };
   const { writeFile } = await import('./fs.js');

@@ -224,12 +224,33 @@ export class Player {
     el.playsInline = true;
     el.disableRemotePlayback = true;
     const s = { el, tex: this.#tex(), prevTex: this.#tex(), frame: null, mediaId: null, src: null, clipId: null, used: false };
-    el.addEventListener('seeked', () => { this.needsRender = true; });
-    el.addEventListener('loadeddata', () => { this.needsRender = true; });
+    el.addEventListener('seeked', () => this.#renderSoon());
+    el.addEventListener('loadeddata', () => this.#renderSoon());
+    el.addEventListener('loadedmetadata', () => setTimeout(() => this.#wake(s), 300));
     el.addEventListener('error', () => { s.error = true; this.needsRender = true; });
     if (this.ac) this.#wireSlot(s, this.mainBus);
     this.slots.push(s);
     return s;
+  }
+
+  /** Draws now and a few more times shortly after: Safari can hand over a paused video's frame a moment late. */
+  #renderSoon() {
+    this.needsRender = true;
+    for (const ms of [120, 300, 600]) setTimeout(() => { this.needsRender = true; }, ms);
+  }
+
+  /** iPhone web views stop after reading a video's details until something plays it; a silent
+   *  play-and-pause makes them load the frames. Other browsers already have frames and skip this. */
+  #wake(s) {
+    const el = s.el;
+    if (el.readyState >= 2 || !el.paused || s.waking) return;
+    s.waking = true;
+    const wasMuted = el.muted;
+    el.muted = true;
+    el.play()
+      .then(() => { if (!this.playing) el.pause(); })   // the next draw puts it back at the right moment
+      .catch(() => {})
+      .finally(() => { el.muted = wasMuted; s.waking = false; this.#renderSoon(); });
   }
 
   #setSrc(s, media, file) {
