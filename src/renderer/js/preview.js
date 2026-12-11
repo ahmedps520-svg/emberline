@@ -224,8 +224,8 @@ export class Player {
     el.playsInline = true;
     el.disableRemotePlayback = true;
     const s = { el, tex: this.#tex(), prevTex: this.#tex(), frame: null, mediaId: null, src: null, clipId: null, used: false };
-    el.addEventListener('seeked', () => this.#renderSoon());
-    el.addEventListener('loadeddata', () => this.#renderSoon());
+    el.addEventListener('seeked', () => this.#renderSoon(el));
+    el.addEventListener('loadeddata', () => this.#renderSoon(el));
     el.addEventListener('loadedmetadata', () => setTimeout(() => this.#wake(s), 300));
     el.addEventListener('error', () => { s.error = true; this.needsRender = true; });
     if (this.ac) this.#wireSlot(s, this.mainBus);
@@ -233,10 +233,12 @@ export class Player {
     return s;
   }
 
-  /** Draws now and a few more times shortly after: Safari can hand over a paused video's frame a moment late. */
-  #renderSoon() {
+  /** Draws now, and again when the video's frame is really ready: Safari can hand over a paused
+   *  video's frame up to a second late. The timed redraws cover browsers without the frame callback. */
+  #renderSoon(el) {
     this.needsRender = true;
-    for (const ms of [120, 300, 600]) setTimeout(() => { this.needsRender = true; }, ms);
+    el?.requestVideoFrameCallback?.(() => { this.needsRender = true; });
+    for (const ms of [150, 400, 900, 1600]) setTimeout(() => { this.needsRender = true; }, ms);
   }
 
   /** iPhone web views stop after reading a video's details until something plays it; a silent
@@ -250,7 +252,7 @@ export class Player {
     el.play()
       .then(() => { if (!this.playing) el.pause(); })   // the next draw puts it back at the right moment
       .catch(() => {})
-      .finally(() => { el.muted = wasMuted; s.waking = false; this.#renderSoon(); });
+      .finally(() => { el.muted = wasMuted; s.waking = false; this.#renderSoon(el); });
   }
 
   #setSrc(s, media, file) {
