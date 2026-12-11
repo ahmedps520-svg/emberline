@@ -241,11 +241,13 @@ export class Player {
     for (const ms of [150, 400, 900, 1600]) setTimeout(() => { this.needsRender = true; }, ms);
   }
 
-  /** iPhone web views stop after reading a video's details until something plays it; a silent
-   *  play-and-pause makes them load the frames. Other browsers already have frames and skip this. */
+  /** iPhone web views may hand over no frames of a paused video (some stop loading after its
+   *  details, some draw black even when loaded) until it has played; a silent play-and-pause,
+   *  once per file, fixes both. */
   #wake(s) {
     const el = s.el;
-    if (el.readyState >= 2 || !el.paused || s.waking) return;
+    if (!el.paused || s.waking || s.woken === el.src) return;
+    s.woken = el.src;
     s.waking = true;
     const wasMuted = el.muted;
     el.muted = true;
