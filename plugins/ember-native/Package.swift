@@ -30,6 +30,7 @@ let package = Package(
                 .product(name: "Cordova", package: "capacitor-swift-pm"),
                 "ffmpegkit", "libavcodec", "libavdevice", "libavfilter", "libavformat", "libavutil", "libswresample", "libswscale"
             ],
-            path: "ios/Sources/EmberNativePlugin")
+            path: "ios/Sources/EmberNativePlugin",
+            resources: [.copy("PrivacyInfo.xcprivacy")])
     ]
 )

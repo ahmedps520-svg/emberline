@@ -116,15 +116,26 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath build/Emberline.xcarchive \
-            -clonedSourcePackagesDirPath build/spm -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} archive > build/logs/archive.log 2>&1 \
-            || { grep -E "error:|FAILED" -A2 build/logs/archive.log | head -150; tail -40 build/logs/archive.log; exit 1; }
+          archive() {
+            rm -rf build/Emberline.xcarchive
+            xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+              -destination 'generic/platform=iOS' -archivePath build/Emberline.xcarchive \
+              -clonedSourcePackagesDirPath build/spm -allowProvisioningUpdates \
+              -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey.p8" \
+              -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+              DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+              CURRENT_PROJECT_VERSION=${{ github.run_number }} "$@" archive > build/logs/archive.log 2>&1
+          }
+          if ! archive; then
+            # Signing while archiving needs a development certificate on this Mac. If Apple won't make
+            # one, archive unsigned: the upload step signs the app with Apple's cloud certificate anyway.
+            grep -E "error:" build/logs/archive.log | head -20
+            echo "::warning::Signed archive failed (above); archiving unsigned and letting the upload sign it."
+            archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+              || { grep -E "error:|FAILED" -A2 build/logs/archive.log | head -150; tail -40 build/logs/archive.log; exit 1; }
+          fi
           tail -3 build/logs/archive.log
+          test -d build/Emberline.xcarchive
 
       - name: Upload to TestFlight
         if: steps.signing.outputs.ready == 'true'
