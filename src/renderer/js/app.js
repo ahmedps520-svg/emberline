@@ -721,4 +721,4 @@ boot().catch((e) => {
 addEventListener('error', (e) => { if (e.message && !/ResizeObserver/.test(e.message)) toast(`Something went wrong: ${e.message}`, 'error', 6000); });
 addEventListener('unhandledrejection', (e) => { const m = e.reason?.message || String(e.reason); if (!e.reason?.cancelled) toast(`Something went wrong: ${m}`, 'error', 6000); });
 
-window.__ember = { store, ctx, ops }; // handy for debugging (F12)
+window.__ember = { store, ctx, ops, player }; // handy for debugging (F12)

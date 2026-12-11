@@ -50,8 +50,7 @@ export async function startFakeIOS({ root, www, device = 'iPhone' }) {
     const out = [];
     for (let i = 0; i < args.length; i++) {
       const a = real(args[i]);
-      if (a === '-/filter_complex') out.push('-filter_complex_script');
-      else if (a === 'h264_videotoolbox') out.push('libx264');
+      if (a === 'h264_videotoolbox') out.push('libx264');
       else if (a === '-allow_sw') i++;
       else out.push(a);
     }

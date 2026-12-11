@@ -58,10 +58,7 @@ export async function h264Args(q, { width = 1920, height = 1080, fps = 30 } = {}
   return { gpu: true, args: ['-c:v', 'h264_videotoolbox', '-b:v', `${kbps}k`, '-maxrate', `${Math.round(kbps * 1.5)}k`, '-bufsize', `${kbps * 2}k`, '-profile:v', 'high', '-allow_sw', '1'] };
 }
 
-/** Long filter graphs go in a file (FFmpeg 8 spelling). */
-export async function filterGraphArgs(graph, jobDir) {
-  const { writeFile } = await import('./fs.js');
-  const file = `${jobDir}/graph.txt`;
-  await writeFile(file, graph);
-  return ['-/filter_complex', file];
+/** FFmpegKit takes the arguments as a list, with no length limit, so the graph goes in directly. */
+export async function filterGraphArgs(graph) {
+  return ['-filter_complex', graph];
 }

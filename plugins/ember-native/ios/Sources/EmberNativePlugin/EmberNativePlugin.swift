@@ -242,7 +242,7 @@ public class EmberNativePlugin: CAPPlugin, CAPBridgedPlugin {
     /** Input files of an FFmpeg command (after -i), so iCloud files can be fetched first. */
     private func inputFiles(_ args: [String]) -> [String] {
         var out: [String] = []
-        for (i, a) in args.enumerated() where (a == "-i" || a == "-/filter_complex") && i + 1 < args.count {
+        for (i, a) in args.enumerated() where a == "-i" && i + 1 < args.count {
             if args[i + 1].hasPrefix("/") { out.append(args[i + 1]) }
         }
         return out

@@ -90,7 +90,19 @@ export async function run({ info, handlers: h, startupErrors }) {
       for (let k = 0; k < d.length; k += 4) if (d[k] + d[k + 1] + d[k + 2] > 60) lit++;
       if (lit > 100) return `${lit}/576 pixels lit, ${gl.width}x${gl.height}`;
     }
-    throw new Error(`still black after 15 s (${document.querySelector('.stage-status')?.textContent || 'no status'})`);
+    // Still black: report where the video got stuck, and try the same file in a plain video element.
+    const { player } = window.__ember;
+    const slot = (player.slots || []).find((s) => s.src);
+    const v = (el) => el && `ready ${el.readyState}, net ${el.networkState}, err ${el.error ? el.error.code + ' ' + (el.error.message || '') : '-'}, ${el.videoWidth}x${el.videoHeight}, t ${el.currentTime.toFixed(2)}`;
+    const url = slot?.src || window.ember.mediaUrl(project.media[project.main[0].mediaId].path);
+    let range = '';
+    try { const r = await fetch(url, { headers: { Range: 'bytes=0-1' } }); range = `${r.status} ${r.headers.get('content-type')}`; } catch (e) { range = 'fetch failed: ' + e.message; }
+    const el = document.createElement('video');
+    el.playsInline = true; el.muted = true; el.preload = 'auto'; el.src = url;
+    await new Promise((r) => { el.addEventListener('loadeddata', r, { once: true }); el.addEventListener('error', r, { once: true }); setTimeout(r, 8000); });
+    let plainLit = -1;
+    if (el.readyState >= 2) { g.drawImage(el, 0, 0, 32, 18); const d = g.getImageData(0, 0, 32, 18).data; plainLit = 0; for (let k = 0; k < d.length; k += 4) if (d[k] + d[k + 1] + d[k + 2] > 60) plainLit++; }
+    throw new Error(`still black after 15 s. Status: ${player.status || '-'}. Audio: ${player.ac?.state || 'none'}. Slots: ${(player.slots || []).length}. Preview video: ${v(slot?.el) || 'none'}. URL ${url.slice(0, 40)}… range ${range}. Plain video: ${v(el)}, lit ${plainLit}`);
   });
   await step('Keys are kept in the Keychain', async () => {
     S.setSecret('selftestKey', 'kept');

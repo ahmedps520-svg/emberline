@@ -44,6 +44,37 @@ jobs:
       - name: Install
         run: npm ci --no-audit --no-fund
 
+      - name: Check for TestFlight settings
+        id: signing
+        if: github.event_name == 'push' || inputs.testflight
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$ASC_KEY_P8" ] || [ -z "$APPLE_TEAM_ID" ]; then
+            echo "::warning::TestFlight secrets aren't set yet, so the build was tested but not uploaded."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Prepare the App Store Connect key
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey.p8"
+          chmod 600 "$RUNNER_TEMP/asc/AuthKey.p8"
+
+      - name: Check the app in App Store Connect
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/asc/AuthKey.p8
+        run: node scripts/asc-check.mjs
+
       - name: Build the app's web code and sync the Xcode project
         run: |
           npm run build:ios
@@ -77,37 +108,6 @@ jobs:
             selftest-results
             build/logs
           if-no-files-found: ignore
-
-      - name: Check for TestFlight settings
-        id: signing
-        if: github.event_name == 'push' || inputs.testflight
-        env:
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          if [ -z "$ASC_KEY_P8" ] || [ -z "$APPLE_TEAM_ID" ]; then
-            echo "::warning::TestFlight secrets aren't set yet, so the build was tested but not uploaded."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Prepare the App Store Connect key
-        if: steps.signing.outputs.ready == 'true'
-        env:
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/asc"
-          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey.p8"
-          chmod 600 "$RUNNER_TEMP/asc/AuthKey.p8"
-
-      - name: Check the app in App Store Connect
-        if: steps.signing.outputs.ready == 'true'
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_KEY_PATH: ${{ runner.temp }}/asc/AuthKey.p8
-        run: node scripts/asc-check.mjs
 
       - name: Build for iPhone and iPad (signed by Apple's cloud signing)
         if: steps.signing.outputs.ready == 'true'
