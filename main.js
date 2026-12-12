@@ -180,7 +180,7 @@ async function startUp() {
   const legacyExports = LEGACY_USER_DIRS.map((d) => path.join(d, 'Exports'));
   if (!getSettings().exportFolder || legacyExports.includes(getSettings().exportFolder)) updateSettings({ exportFolder: EXPORTS_DIR });
   if (LEGACY_USER_DIRS.length) await migrateLegacy().catch((e) => console.error('Moving your files to iCloud Drive:', e));
-  core.syncKeysNow();
+  core.shareKeysNow();
   setInterval(() => core.syncKeysNow(), 60 * 1000);
 }
 

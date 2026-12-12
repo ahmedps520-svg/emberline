@@ -114,3 +114,56 @@ test('keys travel locked: the phone gets them only with the pairing code, newest
   assert.match(S.getSecret('anthropicApiKey'), /^sk-ant-/);
   assert.deepEqual(await K.pullKeys(), [], 'nothing new the second time');
 });
+
+test('keys saved before syncing existed (no change time) still reach the phone', async () => {
+  // Saved by an early version: values but no change times.
+  const pc = memoryStore();
+  pc.box.secrets = { anthropicApiKey: 'sk-ant-api03-' + 'o'.repeat(40), hfOAuth: { tokens: { access_token: 'old-a', refresh_token: 'old-r' } } };
+  await S.initSettings(pc);
+  K.ensurePairingKey();
+  const code = K.pairingCode();
+  assert.equal(await K.pushKeys(), true);
+  const phone = memoryStore();
+  await S.initSettings(phone);
+  assert.deepEqual((await K.pairWith(code)).sort(), ['anthropicApiKey', 'hfOAuth']);
+  assert.equal(S.getSecret('anthropicApiKey'), 'sk-ant-api03-' + 'o'.repeat(40));
+  // Any real change on another device is newer than these.
+  S.setSecret('anthropicApiKey', 'sk-ant-api03-' + 'n'.repeat(40));
+  await K.pushKeys();
+  await S.initSettings(pc);
+  assert.ok((await K.pullKeys()).includes('anthropicApiKey'));
+  assert.equal(S.getSecret('anthropicApiKey'), 'sk-ant-api03-' + 'n'.repeat(40));
+});
+
+test('a Higgsfield sign-in that fails on one device does not sign the others out', async () => {
+  const pc = memoryStore();
+  await S.initSettings(pc);
+  S.setSecret('hfOAuth', { tokens: { access_token: 'a1', refresh_token: 'r1' } });
+  K.ensurePairingKey();
+  const code = K.pairingCode();
+  await K.pushKeys();
+  const phone = memoryStore();
+  await S.initSettings(phone);
+  await K.pairWith(code);
+  const phoneTime = S.secretTime('hfOAuth');
+
+  // The PC refreshes the shared sign-in (its old refresh token stops working everywhere)...
+  await S.initSettings(pc);
+  S.setSecret('hfOAuth', { tokens: { access_token: 'a2', refresh_token: 'r2' } }, { at: phoneTime + 10 });
+  await K.pushKeys();
+  // ...and the phone, still holding r1, fails to refresh: that is wiped on the phone only.
+  await S.initSettings(phone);
+  const seen = [];
+  const off = S.onSecretChange((e) => seen.push(e));
+  S.setSecret('hfOAuth', {}, { local: true });
+  off();
+  assert.deepEqual(seen, [{ name: 'hfOAuth', fromSync: false, local: true }], 'marked as this-device-only, so it is not sent');
+  assert.equal(S.secretTime('hfOAuth'), phoneTime, 'keeps the old change time');
+  // The PC's newer sign-in still wins on the phone, and the phone's next push doesn't undo it.
+  assert.deepEqual(await K.pullKeys(), ['hfOAuth']);
+  assert.equal(S.getSecret('hfOAuth').tokens.refresh_token, 'r2');
+  await K.pushKeys();
+  await S.initSettings(pc);
+  await K.pullKeys();
+  assert.equal(S.getSecret('hfOAuth').tokens.refresh_token, 'r2');
+});

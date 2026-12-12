@@ -13,6 +13,7 @@ import { getSecret, setSecret, getSettings } from './settings.js';
 import { DATA_DIR, GENERATED_DIR } from './paths.js';
 import { netFetch, downloadToFile, uploadFile } from './net.js';
 import { REDIRECT_URL, openExternal, waitForOAuthCallback } from './oauth.js';
+import { pullKeys } from './keysync.js';
 
 const MCP_URL = 'https://mcp.higgsfield.ai/mcp';
 const API_URL = 'https://api.higgsfield.ai';
@@ -55,10 +56,13 @@ function friendlyError(text) {
 
 // ---------------------------------------------------------------- OAuth (account sign-in)
 
+// The sign-in is shared with your other devices, but only when it succeeds (saveTokens). Everything
+// else stays on this device: when a refresh fails here, another device has usually just refreshed
+// the same sign-in, and wiping it everywhere would sign them all out.
 class OAuthStore {
-  constructor() { this.expectedState = null; }
+  constructor() { this.expectedState = null; this.interactive = false; }
   get data() { return getSecret('hfOAuth') || {}; }
-  patch(p) { const d = { ...this.data, ...p }; for (const k of Object.keys(d)) if (d[k] === undefined) delete d[k]; setSecret('hfOAuth', d); }
+  patch(p, { local = true } = {}) { const d = { ...this.data, ...p }; for (const k of Object.keys(d)) if (d[k] === undefined) delete d[k]; setSecret('hfOAuth', d, { local }); }
   get redirectUrl() { return REDIRECT_URL; }
   get clientMetadata() {
     return {
@@ -77,14 +81,15 @@ class OAuthStore {
   clientInformation() { return this.data.client; }
   saveClientInformation(info) { this.patch({ client: info }); }
   tokens() { return this.data.tokens; }
-  saveTokens(tokens) { this.patch({ tokens }); }
-  redirectToAuthorization(url) { this.authUrl = url.toString(); openExternal(this.authUrl); }
+  saveTokens(tokens) { this.patch({ tokens }, { local: false }); }
+  // The browser opens only when you clicked Connect, never by itself in the middle of something.
+  redirectToAuthorization(url) { this.authUrl = url.toString(); if (this.interactive) openExternal(this.authUrl); }
   saveCodeVerifier(v) { this.patch({ verifier: v }); }
   codeVerifier() { const v = this.data.verifier; if (!v) throw new Error('No sign-in in progress'); return v; }
   saveDiscoveryState(st) { this.patch({ discovery: st }); }
   discoveryState() { return this.data.discovery; }
   invalidateCredentials(scope) {
-    if (scope === 'all') setSecret('hfOAuth', null);
+    if (scope === 'all') setSecret('hfOAuth', null, { local: true });
     else if (['client', 'tokens', 'verifier', 'discovery'].includes(scope)) this.patch({ [scope]: undefined });
   }
 }
@@ -93,6 +98,14 @@ class AccountProvider {
   constructor() { this.oauth = new OAuthStore(); this.client = null; this.connecting = null; }
   get mode() { return 'account'; }
   hasCredentials() { return !!this.oauth.tokens(); }
+
+  /** Brings in a sign-in your other device refreshed since. True if there is a new one to try. */
+  async #pullNewerSignIn() {
+    const before = this.oauth.tokens()?.access_token;
+    await pullKeys().catch(() => []);
+    const now = this.oauth.tokens()?.access_token;
+    return !!now && now !== before;
+  }
 
   async #open() {
     const client = new Client({ name: 'emberline', version: '1.0.0' });
@@ -108,25 +121,28 @@ class AccountProvider {
     if (this.connecting) return this.connecting;
     this.connecting = (async () => {
       const callback = interactive ? waitForOAuthCallback(() => this.oauth.expectedState) : null;
+      this.oauth.interactive = interactive;
       try {
         await this.#open();
         callback?.cancel(); // already signed in
       } catch (e) {
         if (!(e instanceof UnauthorizedError)) { callback?.cancel(); throw e; }
+        if (!interactive && (await this.#pullNewerSignIn())) return this.#open();
         if (!interactive) throw new HiggsfieldError('Higgsfield sign-in expired. Open Settings → Higgsfield and click Connect.');
         // The browser was opened by redirectToAuthorization; wait for the user to sign in.
         const code = await callback.promise;
         await this.transport.finishAuth(code); // exchanges the one-time code for tokens
         await this.#open();
       }
-    })().finally(() => { this.connecting = null; });
+    })().finally(() => { this.connecting = null; this.oauth.interactive = false; });
     return this.connecting;
   }
 
+  /** Signs out on every device (the sign-in is shared). */
   async disconnect() {
     try { await this.client?.close(); } catch {}
     this.client = null;
-    this.oauth.invalidateCredentials('all');
+    setSecret('hfOAuth', null);
   }
 
   async call(name, args, timeout = 120000) {
@@ -135,8 +151,11 @@ class AccountProvider {
     try {
       res = await this.client.callTool({ name, arguments: args }, undefined, { timeout });
     } catch (e) {
-      if (e instanceof UnauthorizedError) { this.client = null; throw new HiggsfieldError('Higgsfield sign-in expired. Open Settings and click Connect.'); }
-      throw e;
+      if (!(e instanceof UnauthorizedError)) throw e;
+      this.client = null;
+      if (!(await this.#pullNewerSignIn())) throw new HiggsfieldError('Higgsfield sign-in expired. Open Settings and click Connect.');
+      await this.connect(false);
+      res = await this.client.callTool({ name, arguments: args }, undefined, { timeout });
     }
     const text = (res.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
     const data = res.structuredContent ?? parseJsonish(text);

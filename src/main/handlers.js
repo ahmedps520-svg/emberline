@@ -90,9 +90,9 @@ export function createHandlers(host) {
 
   // Keys you change here go to your other devices (when paired); theirs come back on a timer.
   let pushTimer = 0;
-  onSecretChange(({ name, fromSync }) => {
-    if (SHARED_SECRETS.has(name) && !fromSync) { clearTimeout(pushTimer); pushTimer = setTimeout(() => pushKeys().catch(() => {}), 500); }
-    if (fromSync) send('secrets:changed', secretStatus());
+  onSecretChange(({ name, fromSync, local }) => {
+    if (SHARED_SECRETS.has(name) && !fromSync && !local) { clearTimeout(pushTimer); pushTimer = setTimeout(() => pushKeys().catch(() => {}), 500); }
+    if (fromSync || local) send('secrets:changed', secretStatus());
   });
   async function syncKeysNow() {
     try { return { ok: true, changed: await pullKeys() }; } catch (e) { return { ok: false, error: e.message }; }
@@ -349,5 +349,7 @@ export function createHandlers(host) {
     stop() { for (const job of exportJobs.values()) job.abort.abort(); },
     /** Start-up and every so often: bring in keys changed on your other devices. */
     syncKeysNow,
+    /** At start-up: brings in newer keys, then shares this device's (including ones saved before syncing existed). */
+    shareKeysNow: () => pushKeys().catch(() => false),
   };
 }

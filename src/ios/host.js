@@ -76,6 +76,7 @@ const ready = (async () => {
   h['sync:chooseFolder'] = async () => !!(await Native.pickFolder()).path;
   const connect = h['hf:connect'];
   h['hf:connect'] = async () => {
+    if (getSettings().higgsfieldMode !== 'apikey' && !getSecret('hfOAuth')?.tokens) await core.syncKeysNow();
     if (getSettings().higgsfieldMode !== 'apikey' && !getSecret('hfOAuth')?.tokens) {
       throw new Error('Connect Higgsfield in Emberline on your PC — the sign-in comes over to this device by itself once it\'s linked (Settings → Link to your PC).');
     }
@@ -83,7 +84,7 @@ const ready = (async () => {
   };
   h['app:close'] = async () => true;
 
-  core.syncKeysNow();
+  core.shareKeysNow();
   setInterval(() => core.syncKeysNow(), 60 * 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) core.syncKeysNow(); });
 

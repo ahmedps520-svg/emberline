@@ -54,7 +54,9 @@ await runFFmpeg(['-f', 'lavfi', '-i', 'mandelbrot=s=1080x1920:r=30', '-t', '3', 
 
 // ---------------------------------------------------------------- the PC makes a project and a key
 ensureDirs();
-const pcStore = { box: {}, loadSettings() { return this.box.s; }, saveSettings(s) { this.box.s = structuredClone(s); }, loadSecrets() { return this.box.k; }, saveSecrets(k) { this.box.k = structuredClone(k); } };
+const FAKE_KEY = `sk-ant-api03-${'t'.repeat(86)}AA`;
+// Keys saved by an early version, before syncing existed (no change times), as on a real PC.
+const pcStore = { box: { k: { anthropicApiKey: FAKE_KEY, hfOAuth: { tokens: { access_token: 'made-up', refresh_token: 'made-up' } } } }, loadSettings() { return this.box.s; }, saveSettings(s) { this.box.s = structuredClone(s); }, loadSecrets() { return this.box.k; }, saveSecrets(k) { this.box.k = structuredClone(k); } };
 await S.initSettings(pcStore);
 const pcClip = await analyze(await L.bringIntoLibrary(f('Beach walk.mp4')));
 const { createProject } = await import('../src/shared/model.js');
@@ -64,8 +66,6 @@ ops.addMedia(pcProject, pcClip);
 ops.insertClip(pcProject, { mediaId: pcClip.id });
 const pcFile = await L.newProjectFile(pcProject.name);
 await L.writeProject(pcFile, pcProject);
-const FAKE_KEY = `sk-ant-api03-${'t'.repeat(86)}AA`;
-S.setSecret('anthropicApiKey', FAKE_KEY);
 await K.ensurePairingKey();
 await K.pushKeys();
 const pairing = await K.pairingCode();
@@ -116,7 +116,7 @@ async function setUpDevice(dev, page, label) {
   await page.waitForTimeout(300);
   await shot(page, `${label}-welcome-done`);
   const st = await invoke(page, 'settings:get');
-  check(`${label}: step 2 — scanning the PC's code brings the Claude key over`, st.sync.paired && !!st.secrets.claudeKey, st.secrets.claudeKey || 'no key');
+  check(`${label}: step 2 — scanning the PC's code brings the Claude key and Higgsfield sign-in over`, st.sync.paired && !!st.secrets.claudeKey && st.secrets.hfSignedIn, `${st.secrets.claudeKey || 'no key'}, Higgsfield ${st.secrets.hfSignedIn ? 'signed in' : 'missing'}`);
   await page.click('.welcome-modal .modal-foot .primary');
   await page.waitForTimeout(400);
   await page.click('button[title="Settings"]');

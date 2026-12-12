@@ -88,6 +88,8 @@ export async function startFakeIOS({ root, www, device = 'iPhone' }) {
     ffmpegCancel: async ({ id }) => { jobs.get(id)?.kill(); return {}; },
     ffprobe: async ({ args }) => { const r = await run(FFPROBE, args.map(real)); return { returnCode: r.code, output: r.out + r.err }; },
     request: async ({ url, method, headers, body }) => {
+      // The tests use made-up Higgsfield sign-ins: never send those to Higgsfield.
+      if (/^https:\/\/[^/]*higgsfield\.ai\//i.test(url)) return { status: 503, headers: {}, body: 'Higgsfield is offline in tests' };
       const r = await fetch(url, { method, headers, body });
       return { status: r.status, headers: Object.fromEntries(r.headers.entries()), body: await r.text() };
     },

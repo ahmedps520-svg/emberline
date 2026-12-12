@@ -54,20 +54,22 @@ export function secretTime(name) { return secrets._at?.[name] || 0; }
 /**
  * Saves (or with null, removes) a secret. `at` and `fromSync` are for keys arriving from your
  * other devices: they keep the original change time and don't get sent straight back.
+ * `local` changes stay on this device and keep the old change time, so a newer value from
+ * another device still wins (a Higgsfield sign-in that failed here may be fine over there).
  */
-export function setSecret(name, value, { at = Date.now(), fromSync = false } = {}) {
+export function setSecret(name, value, { at, fromSync = false, local = false } = {}) {
   if (name === 'anthropicApiKey' && value) {
     value = findClaudeKey(value);
     if (!value) throw new Error('That isn\'t a Claude API key. Copy just the key (it starts with sk-ant-) and paste it again.');
   }
   if (value === null || value === undefined || value === '') delete secrets[name];
   else secrets[name] = value;
-  secrets._at = { ...secrets._at, [name]: at };
+  secrets._at = { ...secrets._at, [name]: at ?? (local ? secretTime(name) : Date.now()) };
   storage.saveSecrets(secrets);
-  for (const cb of listeners) cb({ name, fromSync });
+  for (const cb of listeners) cb({ name, fromSync, local });
 }
 
-/** Calls cb({ name, fromSync }) whenever a secret changes. */
+/** Calls cb({ name, fromSync, local }) whenever a secret changes. */
 export function onSecretChange(cb) { listeners.add(cb); return () => listeners.delete(cb); }
 
 const mask = (k) => (k ? `${k.slice(0, 7)}…${k.slice(-4)}` : null);

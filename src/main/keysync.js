@@ -63,7 +63,11 @@ export async function pushKeys() {
   if (!key) return false;
   await pullKeys().catch(() => null);
   const keys = {};
-  for (const name of SHARED) if (secretTime(name)) keys[name] = { value: getSecret(name), at: secretTime(name) };
+  for (const name of SHARED) {
+    // Keys saved before syncing existed have no change time: send them as the oldest possible.
+    const at = secretTime(name) || (getSecret(name) != null ? 1 : 0);
+    if (at) keys[name] = { value: getSecret(name), at };
+  }
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
   const data = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify({ v: 1, keys }))));
   await fsp.mkdir(path.dirname(KEYS_FILE), { recursive: true });
